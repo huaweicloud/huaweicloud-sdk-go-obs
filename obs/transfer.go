@@ -376,20 +376,17 @@ func (obsClient ObsClient) resumeUpload(input *UploadFileInput, extensions []ext
 
 func handleUploadTaskResult(result interface{}, ufc *UploadCheckpoint, partNum int, enableCheckpoint bool, checkpointFilePath string, cw *CheckpointAsyncWriter, completedBytes *int64, listener ProgressListener) (err error) {
 	if uploadPartOutput, ok := result.(*UploadPartOutput); ok {
-		// Memory update is done asynchronously by CheckpointAsyncWriter
-		// Progress update still needs atomic operation
+		update := &UploadPartUpdate{PartNumber: partNum, ETag: uploadPartOutput.ETag, IsCompleted: true}
+		if enableCheckpoint && cw != nil {
+			cw.Submit(update)
+		} else {
+			// Completing the multipart upload still needs each ETag without a checkpoint file.
+			update.Apply(ufc)
+		}
 		newCompleted := atomic.AddInt64(completedBytes, ufc.UploadParts[partNum-1].PartSize)
 
 		event := newProgressEvent(TransferDataEvent, newCompleted, ufc.FileInfo.Size)
 		publishProgress(listener, event)
-
-		if enableCheckpoint && cw != nil {
-			cw.Submit(&UploadPartUpdate{
-				PartNumber:  partNum,
-				ETag:        uploadPartOutput.ETag,
-				IsCompleted: true,
-			})
-		}
 	} else if result != errAbort {
 		if _err, ok := result.(error); ok {
 			err = _err
