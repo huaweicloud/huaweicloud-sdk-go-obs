@@ -168,7 +168,13 @@ func (aw *AsyncWriter) run() {
 		case item := <-aw.ch:
 			aw.processItem(item)
 			batchCount++
-			if aw.batchSize > 1 && batchCount >= aw.batchSize {
+			if aw.batchSize == 1 {
+				// Apply and persist on the same worker before processing the next part.
+				// A failed write stays pending for the next update or SyncFlush.
+				if aw.flusher.FlushCheckpoint() {
+					batchCount = 0
+				}
+			} else if batchCount >= aw.batchSize {
 				aw.triggerAsyncFlush()
 				batchCount = 0
 			}
